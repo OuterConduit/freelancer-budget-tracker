@@ -186,4 +186,104 @@ def show_summary(budget):
     print("Net balance:", usd(budget.balance()))
     print("Categories:", ", ".join(sorted(categories)) or "None")
     print("Active days:", len(days))
-    
+
+def convert_balance(balance):
+    """Fetch USD rates and convert the balance locally."""
+    code = input("Currency code (EUR, ILS, GBP, etc.): ").strip().upper()
+
+    # Validate the currency code before requesting exchange rates.
+    if not re.fullmatch("[A-Z]{3}", code):
+        print("Enter a three-letter currency code.")
+        return
+
+    try:
+        # Request live exchange rates from the public API.
+        response = requests.get(API_URL, timeout=10)
+        response.raise_for_status()
+
+        # Parse JSON into a dictionary using Decimal for rates.
+        data = response.json(parse_float=Decimal)
+
+        if data["result"] != "success" or data["base_code"] != "USD":
+            raise ValueError
+
+        rates = data["rates"]
+
+        if not isinstance(rates, dict) or not rates:
+            raise ValueError
+
+        if code not in rates:
+            print("Unsupported currency code.")
+            return
+
+        # Extract and validate the selected exchange rate.
+        rate = Decimal(str(rates[code]))
+
+        if not rate.is_finite() or rate <= 0:
+            raise ValueError
+
+        # Round the converted balance to two decimal places.
+        converted = (balance * rate).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+
+    except requests.Timeout:
+        print("Request timed out. Try again later.")
+
+    except (ValueError, KeyError, TypeError, DecimalException):
+        print("Invalid exchange data. Try again later.")
+
+    except requests.RequestException:
+        print("Could not fetch rates. Check your connection and retry.")
+
+    else:
+        print(f"1 USD = {rate} {code}")
+        print(f"{usd(balance)} USD = {converted:,.2f} {code}")
+        print("Rates updated:", data.get("time_last_update_utc", "Unknown"))
+        print("Rates by ExchangeRate-API (https://www.exchangerate-api.com)")
+
+
+def main():
+    """Run the interactive financial tracking application."""
+    budget = BudgetManager()
+
+    print("Freelancer Budget Tracker | Records clear on exit.")
+
+    # Continue displaying the menu until the user chooses to exit.
+    while True:
+        print("\n1. Log a transaction")
+        print("2. View or filter transactions")
+        print("3. Show net balance")
+        print("4. Convert balance")
+        print("5. Exit")
+
+        choice = input("Choose 1-5: ").strip()
+
+        if choice == "1":
+            log_transaction(budget)
+
+        elif choice == "2":
+            view_transactions(budget)
+
+        elif choice == "3":
+            show_summary(budget)
+
+        elif choice == "4":
+            convert_balance(budget.balance())
+
+        elif choice == "5":
+            print("Goodbye!")
+            break
+
+        else:
+            print("Enter a number from 1 to 5.")
+
+
+# Start the application and handle unexpected interruptions safely.
+if __name__ == "__main__":
+    try:
+        main()
+
+    except (KeyboardInterrupt, EOFError):
+        print("\nGoodbye!")
+        
